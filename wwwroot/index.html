@@ -1,0 +1,57 @@
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <title>Florida Congressional Districts</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <!-- Leaflet CSS -->
+    <link rel="stylesheet"
+          href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+    <style>
+        html, body {
+            height: 100%;
+            margin: 0;
+        }
+
+        #map {
+            height: 100%;
+            width: 100%;
+        }
+
+        .info {
+            background: white;
+            padding: 8px 10px;
+            border-radius: 6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.3);
+            font-size: 14px;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="toolbar">
+        <button id="btnSlider">Slider</button>
+        <button id="btnSplit">Split</button>
+    </div>
+
+    <div id="mapWrap" class="mapWrap sliderMode">
+        <div id="mapSlider" class="map"></div>
+        <div id="mapLeft" class="map"></div>
+        <div id="mapRight" class="map"></div>
+    </div>
+
+
+    <!-- Leaflet core JS -->
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+    <!-- Side-by-side plugin (local copy) -->
+    <script src="/js/leaflet-side-by-side.js"></script>
+    <script src="/js/leaflet.sync.js"></script>
+
+    <!-- Your map logic -->
+    <script src="/js/map.js"></script>
+
+</body>
+</html>

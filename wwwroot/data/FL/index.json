@@ -1,0 +1,27 @@
+﻿{
+  "state": "FL",
+  "maps": [
+
+    {
+      "label": "2021 (117th Congress)",
+      "congress": "117th",
+      "file": "fl_cd_117.geojson"
+    },
+    {
+      "label": "2023 (118th Congress)",
+      "congress": "118th",
+      "file": "fl_cd_118.geojson"
+    },
+    {
+      "label": "2025 (119th Congress)",
+      "congress": "119th",
+      "file": "fl_cd_119.geojson"
+    },
+    {
+      "label": "2027 (120th Congress)",
+      "congress": "120th",
+      "file": "fl_cd_120.geojson"
+    }
+
+  ]
+}
