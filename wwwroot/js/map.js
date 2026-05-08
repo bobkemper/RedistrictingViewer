@@ -2,14 +2,24 @@
     // ============================================================
     // CONFIG
     // ============================================================
-    const STATE = "FL";
-    const META_URL = `/data/${STATE}/index.json`;
+    const qs = new URLSearchParams(window.location.search);
+    const STATE = (qs.get("state") || "FL").toUpperCase();
 
     const BASEMAP_URL =
         "https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png";
     const BASEMAP_OPTS = {
         attribution: "&copy; OpenStreetMap contributors &copy; CARTO",
         maxZoom: 18
+    };
+
+    // Precinct styling (background)
+    const PRECINCT_STYLE = {
+        color: "#111827",
+        weight: 0.8,
+        opacity: 0.8,
+        fill: true,
+        fillColor: "#94a3b8",
+        fillOpacity: 0.06
     };
 
     // ============================================================
@@ -20,8 +30,7 @@
     const elLeft = document.getElementById("mapLeft");
     const elRight = document.getElementById("mapRight");
 
-    // Basic inline sizing if you haven't added CSS yet
-    // (You can replace with your own CSS.)
+    // Keep your baseline inline sizing (works fine)
     wrap.style.position = "absolute";
     wrap.style.inset = "0";
 
@@ -41,7 +50,7 @@
     toolbar.style.borderRadius = "10px";
     toolbar.style.boxShadow = "0 2px 12px rgba(0,0,0,.15)";
     toolbar.style.padding = "10px";
-    toolbar.style.minWidth = "320px";
+    toolbar.style.minWidth = "340px";
     toolbar.style.fontFamily =
         "system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif";
 
@@ -49,10 +58,13 @@
     <div style="display:flex; gap:8px; align-items:center; margin-bottom:10px;">
       <button id="btnModeSlider" style="padding:6px 10px; border-radius:8px; border:1px solid #ccc; background:#0f172a; color:white; cursor:pointer;">Slider</button>
       <button id="btnModeSplit" style="padding:6px 10px; border-radius:8px; border:1px solid #ccc; background:white; cursor:pointer;">Split</button>
-      <div style="margin-left:auto; font-size:12px; color:#334155;">Florida</div>
+      <div style="margin-left:auto; font-size:12px; color:#334155;">${STATE}</div>
     </div>
 
     <div style="display:grid; grid-template-columns:1fr; gap:6px;">
+      <label style="font-size:12px; color:#334155;">Precinct year (background)</label>
+      <select id="precinctSelect" style="padding:6px; border-radius:8px; border:1px solid #cbd5e1;"></select>
+
       <label style="font-size:12px; color:#334155;">Left (Congress plan)</label>
       <select id="leftSelect" style="padding:6px; border-radius:8px; border:1px solid #cbd5e1;"></select>
 
@@ -66,6 +78,7 @@
 
     const btnModeSlider = document.getElementById("btnModeSlider");
     const btnModeSplit = document.getElementById("btnModeSplit");
+    const precinctSelect = document.getElementById("precinctSelect");
     const leftSelect = document.getElementById("leftSelect");
     const rightSelect = document.getElementById("rightSelect");
     const statusEl = document.getElementById("status");
@@ -75,13 +88,13 @@
     // ============================================================
     // STATE
     // ============================================================
-    let meta = null;
     let mode = "slider"; // "slider" | "split"
 
     // Slider mode objects
     let mapSlider = null;
     let sliderLeftLayer = null;
     let sliderRightLayer = null;
+    let sliderPrecinctLayer = null;
     let sideBySideCtrl = null;
 
     // Split mode objects
@@ -89,9 +102,15 @@
     let mapB = null; // right map
     let splitLeftLayer = null;
     let splitRightLayer = null;
+    let splitPrecinctA = null;
+    let splitPrecinctB = null;
 
     // For manual sync fallback
     let syncing = false;
+
+    // cache precinct geojson so we don’t fetch twice
+    let precinctGeoCache = null;
+    let precinctUrlCache = null;
 
     // ============================================================
     // HELPERS
@@ -112,22 +131,18 @@
     }
 
     function showSliderLayout() {
-        // show slider container full width
         elSlider.style.display = "block";
         elSlider.style.left = "0";
         elSlider.style.right = "0";
         elSlider.style.width = "100%";
 
-        // hide split containers
         elLeft.style.display = "none";
         elRight.style.display = "none";
     }
 
     function showSplitLayout() {
-        // hide slider container
         elSlider.style.display = "none";
 
-        // show split containers 50/50
         elLeft.style.display = "block";
         elRight.style.display = "block";
 
@@ -145,12 +160,26 @@
         return await res.json();
     }
 
-    function selectedFiles() {
-        return { leftFile: leftSelect.value, rightFile: rightSelect.value };
+    async function fetchPlansFromApi() {
+        // expects [{ label, relativeUrl }]
+        return await fetchJson(`/api/maps/plans?state=${encodeURIComponent(STATE)}`);
     }
 
-    function labelForFile(file) {
-        return meta?.maps?.find((m) => m.file === file)?.label ?? file;
+    async function fetchPrecinctsFromApi() {
+        // expects [{ label, electionYear, relativeUrl }]
+        return await fetchJson(`/api/maps/precincts?state=${encodeURIComponent(STATE)}`);
+    }
+
+    async function getPrecinctGeo(url) {
+        if (precinctGeoCache && precinctUrlCache === url) return precinctGeoCache;
+        const geo = await fetchJson(url);
+        precinctGeoCache = geo;
+        precinctUrlCache = url;
+        return geo;
+    }
+
+    function selectedUrls() {
+        return { leftUrl: leftSelect.value, rightUrl: rightSelect.value };
     }
 
     // ============================================================
@@ -164,39 +193,41 @@
         if (mapSlider) {
             if (sliderLeftLayer) mapSlider.removeLayer(sliderLeftLayer);
             if (sliderRightLayer) mapSlider.removeLayer(sliderRightLayer);
+            if (sliderPrecinctLayer) mapSlider.removeLayer(sliderPrecinctLayer);
             sliderLeftLayer = null;
             sliderRightLayer = null;
+            sliderPrecinctLayer = null;
 
-            mapSlider.remove(); // destroys the Leaflet map instance
+            mapSlider.remove();
             mapSlider = null;
         }
     }
 
     function disposeSplit() {
         if (mapA) {
-            if (splitLeftLayer) mapA.removeLayer(splitLeftLayer);
+            [splitLeftLayer, splitPrecinctA].forEach(l => { if (l) mapA.removeLayer(l); });
             splitLeftLayer = null;
+            splitPrecinctA = null;
             mapA.remove();
             mapA = null;
         }
         if (mapB) {
-            if (splitRightLayer) mapB.removeLayer(splitRightLayer);
+            [splitRightLayer, splitPrecinctB].forEach(l => { if (l) mapB.removeLayer(l); });
             splitRightLayer = null;
+            splitPrecinctB = null;
             mapB.remove();
             mapB = null;
         }
     }
 
     // ============================================================
-    // FEATURE INTERACTION (hover popup content)
+    // FEATURE INTERACTION (hover)
     // ============================================================
     function bindHoverInfo(mapInstance, feature, layer, whichSide) {
         layer.on({
             mouseover: () => {
                 const p = feature.properties || {};
-                setStatus(
-                    `${whichSide}: ${p.DISTRICT || "District"} | Congress: ${p.CONGRESS || "?"}`
-                );
+                setStatus(`${whichSide}: ${p.DISTRICT || "District"} | Congress: ${p.CONGRESS || "?"}`);
                 layer.setStyle({ weight: 4 });
             },
             mouseout: () => {
@@ -207,18 +238,38 @@
     }
 
     // ============================================================
-    // SLIDER MODE INITIALIZATION
-    // Uses leaflet-side-by-side control (with vector-pane trick)
+    // PRECINCT LAYER (background)
+    // ============================================================
+    async function buildPrecinctLayer(map) {
+        const precinctUrl = precinctSelect.value;
+        if (!precinctUrl) return null;
+
+        const precinctGeo = await getPrecinctGeo(precinctUrl);
+
+        // Put precincts in their own pane below plans (slider uses left/right panes above)
+        if (!map.getPane("precincts")) {
+            map.createPane("precincts");
+            map.getPane("precincts").style.zIndex = 300;
+        }
+
+        return L.geoJSON(precinctGeo, {
+            pane: "precincts",
+            style: PRECINCT_STYLE,
+            interactive: false,
+            renderer: L.canvas()
+        });
+    }
+
+    // ============================================================
+    // SLIDER MODE
     // ============================================================
     async function initOrUpdateSlider() {
         showSliderLayout();
 
-        // Create map if needed
         if (!mapSlider) {
             mapSlider = L.map("mapSlider").setView([27.8, -81.6], 6);
             L.tileLayer(BASEMAP_URL, BASEMAP_OPTS).addTo(mapSlider);
 
-            // Create panes for vector clipping
             mapSlider.createPane("left");
             mapSlider.createPane("right");
             mapSlider.getPane("left").style.zIndex = 400;
@@ -232,25 +283,29 @@
         }
         if (sliderLeftLayer) mapSlider.removeLayer(sliderLeftLayer);
         if (sliderRightLayer) mapSlider.removeLayer(sliderRightLayer);
+        if (sliderPrecinctLayer) mapSlider.removeLayer(sliderPrecinctLayer);
+
         sliderLeftLayer = null;
         sliderRightLayer = null;
+        sliderPrecinctLayer = null;
 
-        const { leftFile, rightFile } = selectedFiles();
-        setStatus(`Loading (slider)… ${labelForFile(leftFile)} vs ${labelForFile(rightFile)}`);
+        // Add precinct background first
+        sliderPrecinctLayer = await buildPrecinctLayer(mapSlider);
+        if (sliderPrecinctLayer) sliderPrecinctLayer.addTo(mapSlider);
 
-        // Load both GeoJSONs
+        const { leftUrl, rightUrl } = selectedUrls();
+        setStatus(`Loading (slider)…`);
+
         const [leftGeo, rightGeo] = await Promise.all([
-            fetchJson(`/data/${STATE}/${leftFile}`),
-            fetchJson(`/data/${STATE}/${rightFile}`)
+            fetchJson(leftUrl),
+            fetchJson(rightUrl)
         ]);
 
-        // Add GeoJSON layers into different panes
         sliderLeftLayer = L.geoJSON(leftGeo, {
             pane: "left",
             style: { color: "#1f77b4", weight: 1, fillOpacity: 0.0 },
             onEachFeature: (feature, layer) => bindHoverInfo(mapSlider, feature, layer, "Left")
         });
-
 
         sliderRightLayer = L.geoJSON(rightGeo, {
             pane: "right",
@@ -258,49 +313,41 @@
             onEachFeature: (feature, layer) => bindHoverInfo(mapSlider, feature, layer, "Right")
         });
 
-        // Key trick: give the plugin a "container" for vector layers
-        // so it can clip the pane element.
         sliderLeftLayer.getContainer = () => mapSlider.getPane("left");
         sliderRightLayer.getContainer = () => mapSlider.getPane("right");
 
         sliderLeftLayer.addTo(mapSlider);
         sliderRightLayer.addTo(mapSlider);
 
-        // Add side-by-side slider control (intended API) [1](https://www.cliffordvickrey.com/district/)
         sideBySideCtrl = L.control.sideBySide(sliderLeftLayer, sliderRightLayer, { padding: 0 });
         sideBySideCtrl.addTo(mapSlider);
 
-        // Fit to bounds
         const b = sliderLeftLayer.getBounds();
         if (b && b.isValid && b.isValid()) mapSlider.fitBounds(b, { padding: [10, 10] });
 
-        // Ensure correct rendering after show/hide
         setTimeout(() => mapSlider.invalidateSize(), 0);
-        setStatus(`Slider mode: ${labelForFile(leftFile)} | ${labelForFile(rightFile)}`);
+        setStatus(`Slider mode`);
     }
 
     // ============================================================
-    // SPLIT MODE INITIALIZATION
-    // Two maps side-by-side, synced pan/zoom
+    // SPLIT MODE
     // ============================================================
     function setupSync(a, b) {
-        // If Leaflet.Sync plugin is present, use it. [2](https://docs.maptiler.com/sdk-js/examples/geojson-polygon/)[3](https://developers.arcgis.com/net/maps-2d/tutorials/add-a-point-line-and-polygon/)
         if (typeof a.sync === "function" && typeof b.sync === "function") {
             a.sync(b);
             b.sync(a);
             return;
         }
 
-        // Manual sync fallback (no extra plugin)
         const syncView = (src, dst) => {
             if (syncing) return;
             syncing = true;
-            const center = src.getCenter();
-            const zoom = src.getZoom();
-            dst.setView(center, zoom, { animate: false });
+            dst.setView(src.getCenter(), src.getZoom(), { animate: false });
             syncing = false;
         };
 
+        a.off("moveend zoomend");
+        b.off("moveend zoomend");
         a.on("moveend zoomend", () => syncView(a, b));
         b.on("moveend zoomend", () => syncView(b, a));
     }
@@ -308,7 +355,6 @@
     async function initOrUpdateSplit() {
         showSplitLayout();
 
-        // Create maps if needed
         if (!mapA) {
             mapA = L.map("mapLeft", { zoomControl: true }).setView([27.8, -81.6], 6);
             L.tileLayer(BASEMAP_URL, BASEMAP_OPTS).addTo(mapA);
@@ -318,25 +364,33 @@
             L.tileLayer(BASEMAP_URL, BASEMAP_OPTS).addTo(mapB);
         }
 
-        // Sync them (plugin or manual)
         setupSync(mapA, mapB);
 
         // Clear old overlays
         if (splitLeftLayer) mapA.removeLayer(splitLeftLayer);
         if (splitRightLayer) mapB.removeLayer(splitRightLayer);
+        if (splitPrecinctA) mapA.removeLayer(splitPrecinctA);
+        if (splitPrecinctB) mapB.removeLayer(splitPrecinctB);
+
         splitLeftLayer = null;
         splitRightLayer = null;
+        splitPrecinctA = null;
+        splitPrecinctB = null;
 
-        const { leftFile, rightFile } = selectedFiles();
-        setStatus(`Loading (split)… ${labelForFile(leftFile)} vs ${labelForFile(rightFile)}`);
+        // Add precinct backgrounds
+        splitPrecinctA = await buildPrecinctLayer(mapA);
+        splitPrecinctB = await buildPrecinctLayer(mapB);
+        if (splitPrecinctA) splitPrecinctA.addTo(mapA);
+        if (splitPrecinctB) splitPrecinctB.addTo(mapB);
 
-        // Load both GeoJSONs
+        const { leftUrl, rightUrl } = selectedUrls();
+        setStatus(`Loading (split)…`);
+
         const [leftGeo, rightGeo] = await Promise.all([
-            fetchJson(`/data/${STATE}/${leftFile}`),
-            fetchJson(`/data/${STATE}/${rightFile}`)
+            fetchJson(leftUrl),
+            fetchJson(rightUrl)
         ]);
 
-        // Add overlays
         splitLeftLayer = L.geoJSON(leftGeo, {
             style: { color: "#1f77b4", weight: 1, fillOpacity: 0.0 },
             onEachFeature: (feature, layer) => bindHoverInfo(mapA, feature, layer, "Left")
@@ -347,20 +401,19 @@
             onEachFeature: (feature, layer) => bindHoverInfo(mapB, feature, layer, "Right")
         }).addTo(mapB);
 
-        // Fit both to same bounds (use left plan bounds)
         const b = splitLeftLayer.getBounds();
         if (b && b.isValid && b.isValid()) {
             mapA.fitBounds(b, { padding: [10, 10] });
             mapB.fitBounds(b, { padding: [10, 10] });
         }
 
-        // Ensure correct rendering after show/hide
+        // IMPORTANT: delayed invalidate helps hidden/resized containers paint correctly [1](https://www.mikegravel.org/is-azure-maps-free/)[2](https://stackoverflow.com/questions/76628015/how-to-add-polygon-layers-with-the-coordinates-in-azure-maps)
         setTimeout(() => {
             mapA.invalidateSize();
             mapB.invalidateSize();
-        }, 0);
+        }, 350);
 
-        setStatus(`Split mode: ${labelForFile(leftFile)} | ${labelForFile(rightFile)}`);
+        setStatus(`Split mode`);
     }
 
     // ============================================================
@@ -368,14 +421,10 @@
     // ============================================================
     async function applyMode() {
         try {
-            if (!meta) return;
-
             if (mode === "slider") {
-                // dispose split to avoid two sets of map instances consuming resources
                 disposeSplit();
                 await initOrUpdateSlider();
             } else {
-                // dispose slider map/control
                 disposeSlider();
                 await initOrUpdateSplit();
             }
@@ -386,39 +435,58 @@
     }
 
     // ============================================================
-    // INIT (load index.json, populate dropdowns, wire events)
+    // INIT (API dropdowns instead of index.json)
     // ============================================================
     async function init() {
         setModeUI("slider");
         showSliderLayout();
-        setStatus("Loading Florida map list…");
+        setStatus("Loading catalogs…");
 
-        meta = await fetchJson(META_URL);
+        // 1) precinct catalog
+        const precinctRows = await fetchPrecinctsFromApi();
+        precinctSelect.innerHTML = "";
+        precinctRows
+            .filter(r => !!(r.relativeUrl || r.RelativeUrl))
+            .sort((a, b) => (b.electionYear || b.ElectionYear || 0) - (a.electionYear || a.ElectionYear || 0))
+            .forEach(r => {
+                const opt = document.createElement("option");
+                const url = r.relativeUrl || r.RelativeUrl;
+                const year = r.electionYear || r.ElectionYear || "";
+                const label = r.label || r.Label || "Precincts";
+                opt.value = url;
+                opt.textContent = year ? `${year} — ${label}` : label;
+                precinctSelect.appendChild(opt);
+            });
 
-        // Populate selectors
+        // 2) plan catalog
+        const planRows = await fetchPlansFromApi();
         leftSelect.innerHTML = "";
         rightSelect.innerHTML = "";
+        planRows
+            .filter(r => !!(r.relativeUrl || r.RelativeUrl))
+            .forEach(r => {
+                const url = r.relativeUrl || r.RelativeUrl;
+                const label = r.label || r.Label || url;
 
-        meta.maps.forEach((m) => {
-            const optL = document.createElement("option");
-            optL.value = m.file;
-            optL.textContent = m.label;
-            leftSelect.appendChild(optL);
+                const optL = document.createElement("option");
+                optL.value = url;
+                optL.textContent = label;
+                leftSelect.appendChild(optL);
 
-            const optR = document.createElement("option");
-            optR.value = m.file;
-            optR.textContent = m.label;
-            rightSelect.appendChild(optR);
-        });
+                const optR = document.createElement("option");
+                optR.value = url;
+                optR.textContent = label;
+                rightSelect.appendChild(optR);
+            });
 
         leftSelect.selectedIndex = 0;
-        rightSelect.selectedIndex = Math.min(1, meta.maps.length - 1);
+        rightSelect.selectedIndex = Math.min(1, planRows.length - 1);
 
-        // Hook selector changes
+        // hook changes
+        precinctSelect.addEventListener("change", applyMode);
         leftSelect.addEventListener("change", applyMode);
         rightSelect.addEventListener("change", applyMode);
 
-        // Hook mode buttons
         btnModeSlider.addEventListener("click", async () => {
             setModeUI("slider");
             await applyMode();
@@ -429,7 +497,6 @@
             await applyMode();
         });
 
-        // First render
         await applyMode();
     }
 
