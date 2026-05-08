@@ -240,6 +240,38 @@
     // ============================================================
     // PRECINCT LAYER (background)
     // ============================================================
+
+    function clamp(x, min, max) {
+        return Math.max(min, Math.min(max, x));
+    }
+
+    // margin in [-1..+1], +Dem / -Rep
+    function precinctFillColor(margin) {
+        const m = clamp(margin, -1, 1);
+        const intensity = 0.10 + 0.80 * Math.abs(m); // 0.10..0.90
+
+        // blue for Dem, red for Rep, strength by |margin|
+        return m >= 0
+            ? `rgba(31, 119, 180, ${intensity.toFixed(3)})`
+            : `rgba(214, 39, 40, ${intensity.toFixed(3)})`;
+    }
+
+    function precinctStyleFn(feature) {
+        const p = feature.properties || {};
+        const dem = Number(p.DEM ?? 0);
+        const rep = Number(p.REP ?? 0);
+        const total2 = dem + rep;
+        const margin = total2 > 0 ? (dem - rep) / total2 : 0;
+
+        return {
+            color: "#111827",
+            weight: 0.7,
+            opacity: 0.55,
+            fill: true,
+            fillOpacity: 0.90,
+            fillColor: precinctFillColor(margin)
+        };
+    }
     async function buildPrecinctLayer(map) {
         const precinctUrl = precinctSelect.value;
         if (!precinctUrl) return null;
@@ -254,7 +286,7 @@
 
         return L.geoJSON(precinctGeo, {
             pane: "precincts",
-            style: PRECINCT_STYLE,
+            style: precinctStyleFn,
             interactive: false,
             renderer: L.canvas()
         });
