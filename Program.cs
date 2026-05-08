@@ -43,24 +43,48 @@ using (var scope = app.Services.CreateScope())
     if (!db.MapLayers.Any())
     {
         db.MapLayers.AddRange(
-            new MapLayer
-            {
-                State = "FL",
-                LayerType = "CD",
-                PlanName = "118th Congress",
-                Label = "FL – 118th Congress",
-                RelativeUrl = "/data/FL/fl_cd_118.geojson",
-                SortOrder = 1
-            },
-            new MapLayer
-            {
-                State = "FL",
-                LayerType = "PRECINCT",
-                ElectionYear = 2024,
-                Label = "FL Precinct Results 2024",
-                RelativeUrl = "/data/FL/precincts_2024.geojson",
-                SortOrder = 1
-            }
+    new MapLayer
+    {
+        State = "FL",
+        LayerType = "CD",
+        PlanName = "117th Congress",
+        Label = "FL – 117th Congress",
+        RelativeUrl = "/data/FL/fl_cd_117.geojson",
+        SortOrder = 1
+    }, new MapLayer
+    {
+        State = "FL",
+        LayerType = "CD",
+        PlanName = "118th Congress",
+        Label = "FL – 118th Congress",
+        RelativeUrl = "/data/FL/fl_cd_118.geojson",
+        SortOrder = 2
+    },
+     new MapLayer
+     {
+         State = "FL",
+         LayerType = "CD",
+         PlanName = "119th Congress",
+         Label = "FL – 119th Congress",
+         RelativeUrl = "/data/FL/fl_cd_119.geojson",
+         SortOrder = 3
+     }, new MapLayer
+     {
+         State = "FL",
+         LayerType = "CD",
+         PlanName = "120th Congress",
+         Label = "FL – 120th Congress",
+         RelativeUrl = "/data/FL/fl_cd_120.geojson",
+         SortOrder = 4
+     }, new MapLayer
+     {
+         State = "FL",
+         LayerType = "PRECINCT",
+         ElectionYear = 2024,
+         Label = "FL Precinct Results 2024",
+         RelativeUrl = "/data/FL/precincts_2024.geojson",
+         SortOrder = 1
+     }
         );
 
         db.SaveChanges();

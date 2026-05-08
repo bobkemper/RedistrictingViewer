@@ -12,15 +12,7 @@
         maxZoom: 18
     };
 
-    // Precinct styling (background)
-    const PRECINCT_STYLE = {
-        color: "#111827",
-        weight: 0.8,
-        opacity: 0.8,
-        fill: true,
-        fillColor: "#94a3b8",
-        fillOpacity: 0.06
-    };
+ 
 
     // ============================================================
     // DOM SETUP (UI + containers)
@@ -251,9 +243,9 @@
         const intensity = 0.10 + 0.80 * Math.abs(m); // 0.10..0.90
 
         // blue for Dem, red for Rep, strength by |margin|
-        return m >= 0
-            ? `rgba(31, 119, 180, ${intensity.toFixed(3)})`
-            : `rgba(214, 39, 40, ${intensity.toFixed(3)})`;
+        return m >= 0 ? 'rgb(0,0, 240)' : 'rgb(240, 0, 0)';
+//            ? `rgba(31, 119, 180, ${intensity.toFixed(3)})`
+//            : `rgba(214, 39, 40, ${intensity.toFixed(3)})`;
     }
 
     function precinctStyleFn(feature) {
@@ -264,11 +256,11 @@
         const margin = total2 > 0 ? (dem - rep) / total2 : 0;
 
         return {
-            color: "#111827",
-            weight: 0.7,
-            opacity: 0.55,
+            color: "black",
+            weight: 0.0,
+            opacity: 0.0,
             fill: true,
-            fillOpacity: 0.90,
+            fillOpacity: 0.80,
             fillColor: precinctFillColor(margin)
         };
     }
@@ -303,6 +295,7 @@
             L.tileLayer(BASEMAP_URL, BASEMAP_OPTS).addTo(mapSlider);
 
             mapSlider.createPane("left");
+            mapSlider.createPane("left");
             mapSlider.createPane("right");
             mapSlider.getPane("left").style.zIndex = 400;
             mapSlider.getPane("right").style.zIndex = 401;
@@ -335,13 +328,13 @@
 
         sliderLeftLayer = L.geoJSON(leftGeo, {
             pane: "left",
-            style: { color: "#1f77b4", weight: 1, fillOpacity: 0.0 },
+            style: { color: "black", weight: 1, fillOpacity: 0.0 },
             onEachFeature: (feature, layer) => bindHoverInfo(mapSlider, feature, layer, "Left")
         });
 
         sliderRightLayer = L.geoJSON(rightGeo, {
             pane: "right",
-            style: { color: "#d62728", weight: 1, fillOpacity: 0.0 },
+            style: { color: "black", weight: 1, fillOpacity: 0.0 },
             onEachFeature: (feature, layer) => bindHoverInfo(mapSlider, feature, layer, "Right")
         });
 
@@ -424,12 +417,12 @@
         ]);
 
         splitLeftLayer = L.geoJSON(leftGeo, {
-            style: { color: "#1f77b4", weight: 1, fillOpacity: 0.0 },
+            style: { color: "black", weight: 1, fillOpacity: 0.0 },
             onEachFeature: (feature, layer) => bindHoverInfo(mapA, feature, layer, "Left")
         }).addTo(mapA);
 
         splitRightLayer = L.geoJSON(rightGeo, {
-            style: { color: "#d62728", weight: 1, fillOpacity: 0.0 },
+            style: { color: "black", weight: 1, fillOpacity: 0.0 },
             onEachFeature: (feature, layer) => bindHoverInfo(mapB, feature, layer, "Right")
         }).addTo(mapB);
 
